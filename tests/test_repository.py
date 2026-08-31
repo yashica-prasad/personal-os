@@ -182,3 +182,12 @@ def test_promote_idea_creates_project_and_marks_idea(repo):
     assert repo.list_ideas(status="open") == []
     with pytest.raises(ValueError):
         repo.promote_idea(i.id)  # cannot promote twice
+
+
+def test_random_resource_prefers_unread_falls_back_to_read(repo):
+    assert repo.random_resource() is None                    # empty library
+    r_read = repo.add_resource("https://a.test", "Read one", reading_status="read")
+    assert repo.random_resource().id == r_read.id            # only read → falls back
+    r_unread = repo.add_resource("https://b.test", "Unread one")
+    for _ in range(10):                                      # unread always wins
+        assert repo.random_resource().id == r_unread.id

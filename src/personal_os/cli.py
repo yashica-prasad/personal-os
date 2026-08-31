@@ -13,13 +13,7 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
-from .agent.agent import run_agent
-from .agent.prompts import (
-    ENRICH_RESOURCE_PROMPT,
-    LINK_RESOURCE_PROMPT,
-    READING_TOOLS,
-    reading_prompt,
-)
+from .agent.prompts import ENRICH_RESOURCE_PROMPT, LINK_RESOURCE_PROMPT
 from .agent.triage import run_triage
 from .config import get_settings
 from .db import get_session_factory
@@ -67,11 +61,6 @@ def _gather_text(words: Optional[list[str]], prompt_hint: str) -> str:
         console.print("[yellow]Nothing to do — no input given.[/]")
         raise typer.Exit(0)
     return text
-
-
-def _tool_event(name: str, arguments: dict):
-    shown = {k: v for k, v in arguments.items() if v not in (None, "", [])}
-    console.print(f"  [dim]→ {name}({shown})[/]")
 
 
 # ------------------------------------------------------------------ commands
@@ -182,19 +171,43 @@ def promote(ref: list[str] = typer.Argument(..., help="Idea title or id"),
                             title="promoted", border_style="green"))
 
 
+def _resource_lines(r) -> list[str]:
+    lines = [f"[bold]{r.title}[/]  [dim]({r.resource_type}, {r.reading_status})[/]",
+             f"{r.url}"]
+    if r.topics:
+        lines.append(f"[dim]topics: {', '.join(r.topics)}[/]")
+    if r.description:
+        lines.append(f"[dim]{r.description}[/]")
+    return lines
+
+
 @app.command()
-def read(query: Optional[list[str]] = typer.Argument(None, help="What you feel like reading")):
-    """Ask for something to read from your library."""
-    q = " ".join(query) if query else "Give me something interesting to read."
-    with _repo() as (settings, repo):
-        provider = _provider(settings)
-        try:
-            with console.status("Consulting your library..."):
-                reply = run_agent(provider, repo, reading_prompt(), q,
-                                  tool_names=READING_TOOLS, on_event=_tool_event)
-        except Exception as e:
-            _llm_fail(settings, e)
-        console.print(Panel(reply.strip(), title="read", border_style="blue"))
+def read(query: Optional[list[str]] = typer.Argument(None, help="Topic to match; omit for a random unread pick")):
+    """Recommend from your library — no LLM. Topic → closest matches; no topic → wildcard."""
+    with _repo() as (_settings, repo):
+        if query:
+            q = " ".join(query)
+            rows = repo.recommend_resources(q, limit=3)
+            if not rows:  # nothing unread matched; consider the whole library
+                rows = repo.recommend_resources(q, reading_status=None, limit=3)
+            if not rows:
+                console.print(f"[yellow]Nothing in your library matches '{q}'.[/] "
+                              "[dim]Browse with: pos resources[/]")
+                raise typer.Exit(0)
+            lines: list[str] = []
+            for r in rows:
+                if lines:
+                    lines.append("")
+                lines += _resource_lines(r)
+            title = f"closest matches for '{q}'"
+        else:
+            r = repo.random_resource()
+            if r is None:
+                console.print("[dim]Your library is empty. Try: add-resource <url>[/]")
+                raise typer.Exit(0)
+            lines = _resource_lines(r)
+            title = "wildcard pick"
+        console.print(Panel("\n".join(lines), title=title, border_style="blue"))
 
 
 @app.command(name="add-resource")
