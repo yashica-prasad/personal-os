@@ -23,10 +23,12 @@ creates projects**. Your project list only grows when you run `pos promote`.
 brain (capture)  →  inbox (thoughts table)          # no LLM
 pos triage       →  extract → search (FTS) → decide → ideas / project notes
 pos promote      →  idea → project                  # no LLM, explicit
-pos read         →  agent loop  →  tools  →  repository
-                         ↓
-                  LLM provider (Ollama)
+pos read         →  FTS search / random unread pick # no LLM
+add-resource     →  metadata fetch → LLM enrichment → repository
 ```
+
+The LLM (Ollama) is only involved in `pos triage` and `add-resource`
+enrichment; everything else is instant, rule-based code.
 
 - **`src/personal_os/cli.py`** — the `pos` command (plus standalone `brain` and
   `add-resource` scripts). Thin: gathers input, shows progress, prints results.
@@ -34,10 +36,11 @@ pos read         →  agent loop  →  tools  →  repository
   calls with code (FTS search, action execution, id validation) in between. No
   tool schemas, no growing transcript, and a hard rule that no action can
   create a project.
-- **`agent/agent.py`** — a plain tool-calling loop used by `pos read`: send the
-  conversation to the model, execute any tool calls it makes, feed results
-  back, repeat until it answers in prose (with a max-iteration guard). No agent
-  framework.
+- **`agent/agent.py`** — a plain tool-calling loop: send the conversation to
+  the model, execute any tool calls it makes, feed results back, repeat until
+  it answers in prose (with a max-iteration guard). No agent framework.
+  Currently no CLI command uses it (`read` went rule-based); it is kept, with
+  the tool registry, for a future conversational flow.
 - **`agent/tools.py`** — the only actions the model can take:
   `search_projects`, `get_project`, `create_project`, `update_project`,
   `append_project_timeline`, `link_projects`, `search_resources`,
@@ -113,10 +116,9 @@ pos promote "weekly writing" --kind commitment --cadence weekly
 add-resource "https://example.com/paper"
 add-resource "https://github.com/torvalds/linux" --notes "reference"
 
-# ask your library for something to read (searches your saved resources first)
-pos read "Give me something interesting to read"
-pos read "Something related to FPGA networking"
-pos read "Something related to my current projects but more theoretical"
+# ask your library for something to read — rule-based, instant, no LLM:
+pos read fpga networking     # topic → closest matches (unread first)
+pos read                     # wildcard → a random unread pick
 
 # browse
 pos projects                  # all projects/interests/commitments

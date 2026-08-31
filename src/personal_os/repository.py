@@ -4,6 +4,7 @@ issues SQL. Search uses SQLite FTS5 with a LIKE fallback for malformed queries.
 
 from __future__ import annotations
 
+import random
 import re
 from typing import Any, Sequence
 
@@ -307,6 +308,13 @@ class Repository:
         if reading_status:
             hits = [r for r in hits if r.reading_status == reading_status]
         return hits[:limit]
+
+    def random_resource(self, prefer_unread: bool = True) -> Resource | None:
+        """A wildcard pick: random unread resource, falling back to any."""
+        pool = list(self.list_resources(reading_status="unread")) if prefer_unread else []
+        if not pool:
+            pool = list(self.list_resources())
+        return random.choice(pool) if pool else None
 
     def link_resource(self, project_id: int, resource_id: int) -> None:
         project = self.session.get(Project, project_id)
